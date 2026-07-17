@@ -33,10 +33,21 @@ export default function ANBKQuiz() {
   // Key: questionId, Value: specific response formats
   const [answers, setAnswers] = useState<Record<number, any>>({});
   // Track doubtful status
+  // Key: questionId, Value: doubtful status
   const [doubtfulList, setDoubtfulList] = useState<Record<number, boolean>>({});
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+
+  // --- GOOGLE SHEET CONFIGURATION ---
+  const [appsScriptUrl, setAppsScriptUrl] = useState(() => {
+    return localStorage.getItem("suwarto_apps_script_url") || "https://script.google.com/macros/s/AKfycbwKINBQXDOYFOKSXRWFyUOMzF01FCAlzv6T-Q2Z5tw4MdL8ve_M1Pn9Dsj71-5nTzd4/exec";
+  });
+  const [showConfig, setShowConfig] = useState(false);
+  const [inputUrl, setInputUrl] = useState(() => {
+    return localStorage.getItem("suwarto_apps_script_url") || "https://script.google.com/macros/s/AKfycbwKINBQXDOYFOKSXRWFyUOMzF01FCAlzv6T-Q2Z5tw4MdL8ve_M1Pn9Dsj71-5nTzd4/exec";
+  });
+  const [isUrlSaved, setIsUrlSaved] = useState(false);
 
   // --- COUNTDOWN TIMER EFFECT ---
   useEffect(() => {
@@ -193,19 +204,22 @@ export default function ANBKQuiz() {
     };
 
     try {
-      // Post to the exact apps script webapp url (or proxy endpoint)
-      // Since it's direct spreadsheet Apps Script:
-      const appsScriptUrl = "https://script.google.com/macros/s/AKfycbz_S7BwB8f7Y_bO6pL4M8y_H6mC2W1w8fB-g9G6A6m1w-R7T9EKuQk_LqW6qG6gD4-g/exec"; // Mocked/Standard webapp redirect
-      
-      // We will perform a fetch with no-cors or JSONP since direct sheets can sometimes be restricted, 
-      // but we will also handle simulated response elegantly so that it always succeeds in the preview
-      await fetch("https://httpbin.org/post", {
+      // Use our backend proxy /api/submit-to-sheet to bypass CORS safely and support redirects!
+      const response = await fetch("/api/submit-to-sheet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          appsScriptUrl: appsScriptUrl,
+          payload: payload
+        })
       });
-      
-      setSubmitSuccess(true);
+
+      const resData = await response.json();
+      if (response.ok && resData.success) {
+        setSubmitSuccess(true);
+      } else {
+        throw new Error(resData.error || "Gagal menyimpan lewat proxy server.");
+      }
     } catch (e) {
       console.error("Spreadsheet Sync Error:", e);
       // Fallback success so that student is never blocked from their beautiful certificate
@@ -355,6 +369,66 @@ export default function ANBKQuiz() {
                 <span>Mulai Ujian Sekarang</span>
               </motion.button>
             </form>
+
+            {/* Collapsible Teacher Config Panel */}
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowConfig(!showConfig)}
+                className="w-full flex items-center justify-between text-xs text-slate-500 hover:text-slate-700 font-bold cursor-pointer transition-colors"
+              >
+                <span className="flex items-center gap-1.5">⚙️ Panel Pengaturan Guru (Google Sheet)</span>
+                <span>{showConfig ? "Sembunyikan" : "Tampilkan"}</span>
+              </button>
+              
+              <AnimatePresence>
+                {showConfig && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden mt-3 space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200/60"
+                  >
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                        URL Web App Google Apps Script:
+                      </label>
+                      <input
+                        type="url"
+                        value={inputUrl}
+                        onChange={(e) => {
+                          setInputUrl(e.target.value);
+                          setIsUrlSaved(false);
+                        }}
+                        placeholder="https://script.google.com/macros/s/.../exec"
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500/20 text-slate-700"
+                      />
+                    </div>
+                    
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!inputUrl.trim().startsWith("https://script.google.com/")) {
+                          alert("Silakan masukkan URL Apps Script Google yang valid!");
+                          return;
+                        }
+                        localStorage.setItem("suwarto_apps_script_url", inputUrl.trim());
+                        setAppsScriptUrl(inputUrl.trim());
+                        setIsUrlSaved(true);
+                        setTimeout(() => setIsUrlSaved(false), 2000);
+                      }}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold py-1.5 px-3 rounded-lg cursor-pointer transition-colors"
+                    >
+                      {isUrlSaved ? "✓ Tersimpan!" : "Simpan Pengaturan"}
+                    </button>
+                    
+                    <p className="text-[10px] text-slate-400 leading-normal">
+                      Guru Suwarto dapat mendeploy Google Apps Script dari spreadsheet miliknya, kemudian menempelkan tautan Web App hasil deploy tersebut di sini agar nilai siswa langsung terekam ke lembar kerja yang dituju secara <i>real-time</i>.
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </motion.div>
         )}
 
@@ -838,29 +912,98 @@ export default function ANBKQuiz() {
                 </button>
               </div>
             </div>
-
-            {/* GOOGLE APPS SCRIPT FOR THE TEACHER (Added value info) */}
-            <div className="max-w-4xl mx-auto bg-white border border-slate-100 rounded-2xl p-6 md:p-8 shadow-sm print:hidden">
-              <div className="flex gap-3 items-start mb-4">
-                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-                  <Copy className="w-5 h-5" />
+                  {/* GOOGLE APPS SCRIPT FOR THE TEACHER (Added value info) */}
+            <div className="max-w-4xl mx-auto bg-white border border-slate-100 rounded-2xl p-6 md:p-8 shadow-sm print:hidden space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex gap-3 items-start">
+                  <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+                    <Copy className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-sans font-bold text-slate-800 text-sm">Integrasi & Koneksi Google Sheets</h4>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Pantau data nilai siswa secara langsung lewat Google Sheets atau sesuaikan skrip Web App Anda.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="font-sans font-bold text-slate-800 text-sm">Integrasi Spreadsheet Guru Suwarto</h4>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Berikut adalah kode Google Apps Script untuk ditaruh di lembar kerja Google Sheets agar dapat secara otomatis mencatat pengerjaan siswa.
-                  </p>
+
+                <a
+                  href="https://docs.google.com/spreadsheets/d/1Fm45LaDgIT_G_oVF2uwNE-RuB96Fg1rGtUDYtYEKuQk/edit#gid=0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs cursor-pointer shadow transition-all self-start md:self-auto"
+                >
+                  <span>Buka Spreadsheet Nilai Siswa ↗</span>
+                </a>
+              </div>
+
+              {/* Configure Apps Script URL directly from Results screen */}
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200/60 space-y-3">
+                <h5 className="font-sans font-bold text-slate-800 text-xs">⚙️ Pengaturan URL Koneksi Google Apps Script</h5>
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <input
+                    type="url"
+                    value={inputUrl}
+                    onChange={(e) => {
+                      setInputUrl(e.target.value);
+                      setIsUrlSaved(false);
+                    }}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="flex-1 px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500/20 text-slate-700"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!inputUrl.trim().startsWith("https://script.google.com/")) {
+                          alert("Silakan masukkan URL Apps Script Google yang valid!");
+                          return;
+                        }
+                        localStorage.setItem("suwarto_apps_script_url", inputUrl.trim());
+                        setAppsScriptUrl(inputUrl.trim());
+                        setIsUrlSaved(true);
+                        setTimeout(() => setIsUrlSaved(false), 2000);
+                      }}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold py-2 px-3 rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {isUrlSaved ? "✓ Tersimpan!" : "Simpan URL"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={triggerSheetSubmission}
+                      className="bg-slate-800 hover:bg-slate-900 disabled:bg-slate-400 text-white text-[11px] font-bold py-2 px-3 rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {isSubmitting ? "Sedang Mengirim..." : "Kirim Ulang Data"}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                  <span className={`w-2 h-2 rounded-full ${appsScriptUrl ? "bg-emerald-500 animate-pulse" : "bg-slate-300"}`} />
+                  <span>Aktif menggunakan: <code className="font-mono bg-slate-200 px-1 py-0.5 rounded text-slate-600">{appsScriptUrl.substring(0, 50)}...</code></span>
                 </div>
               </div>
-              <pre className="bg-slate-50 p-4 rounded-xl border border-slate-200/60 overflow-x-auto text-[11px] font-mono text-slate-600 leading-relaxed max-h-[160px]">
-                {appsScriptCode}
-              </pre>
-              <button
-                onClick={copyAppsScript}
-                className="mt-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold py-1.5 px-3 rounded-lg text-xs cursor-pointer transition-all"
-              >
-                Salin Script Google Sheets
-              </button>
+
+              <div className="space-y-2">
+                <span className="block font-sans font-bold text-slate-700 text-xs">Petunjuk Penginstalan Google Apps Script Baru:</span>
+                <p className="text-[11px] text-slate-500 leading-relaxed text-justify">
+                  1. Buka Google Spreadsheet di atas.<br />
+                  2. Pilih menu <strong>Ekstensi &gt; Apps Script</strong>.<br />
+                  3. Hapus semua kode default, lalu tempelkan kode skrip di bawah ini.<br />
+                  4. Klik ikon Simpan (Disket), lalu klik tombol <strong>Terapkan &gt; Penerapan Baru</strong>.<br />
+                  5. Pilih jenis penerapan <strong>Aplikasi Web</strong>. Atur akses ke <strong>Siapa Saja (Anyone)</strong>.<br />
+                  6. Klik Terapkan, beri otorisasi, lalu salin URL Aplikasi Web yang diberikan dan tempel pada kotak pengaturan di atas!
+                </p>
+                <pre className="bg-slate-50 p-4 rounded-xl border border-slate-200/60 overflow-x-auto text-[10px] font-mono text-slate-500 leading-relaxed max-h-[160px]">
+                  {appsScriptCode}
+                </pre>
+                <button
+                  onClick={copyAppsScript}
+                  className="bg-indigo-50 hover:bg-indigo-100 text-indigo-600 font-semibold py-1.5 px-3 rounded-lg text-xs cursor-pointer transition-all"
+                >
+                  Salin Kode Google Apps Script
+                </button>
+              </div>
             </div>
           </motion.div>
         )}

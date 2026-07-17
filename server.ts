@@ -65,6 +65,46 @@ ATURAN UTAMA:
   }
 });
 
+// API: Proxy submit to Google Sheet (Apps Script Web App)
+app.post("/api/submit-to-sheet", async (req, res) => {
+  try {
+    const { appsScriptUrl, payload } = req.body;
+    if (!appsScriptUrl) {
+      return res.status(400).json({ error: "URL Apps Script tidak boleh kosong." });
+    }
+    if (!payload) {
+      return res.status(400).json({ error: "Payload data tidak boleh kosong." });
+    }
+
+    console.log("Relaying submission to Google Sheet Apps Script:", appsScriptUrl);
+
+    const response = await fetch(appsScriptUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8", // Google Apps Script doPost handles text/plain or application/x-www-form-urlencoded best or JSON parsed from body text
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const text = await response.text();
+    let responseData;
+    try {
+      responseData = JSON.parse(text);
+    } catch (e) {
+      responseData = { text };
+    }
+
+    if (response.ok) {
+      res.json({ success: true, data: responseData });
+    } else {
+      res.status(response.status).json({ success: false, error: responseData });
+    }
+  } catch (error: any) {
+    console.error("Sheet Proxy Error:", error);
+    res.status(500).json({ success: false, error: error?.message || "Gagal menghubungi Google Sheets." });
+  }
+});
+
 // Start dev server middleware or production static folder
 async function init() {
   if (process.env.NODE_ENV !== "production") {
